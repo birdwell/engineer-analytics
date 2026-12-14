@@ -1,21 +1,9 @@
-import type { EngineerMRHistory } from './engineerAnalytics';
-import { isRecord, parseAs, parseJson } from './json';
-
 interface CachedEngineerData {
-  data: EngineerMRHistory;
+  data: import('./engineerAnalytics').EngineerMRHistory;
   timestamp: number;
   projectId: string;
   username: string;
   timeframe: string;
-}
-
-function isCachedEngineerData(value: unknown): value is CachedEngineerData {
-  return isRecord(value)
-    && typeof value.timestamp === 'number'
-    && typeof value.projectId === 'string'
-    && typeof value.username === 'string'
-    && typeof value.timeframe === 'string'
-    && isRecord(value.data);
 }
 
 const CACHE_KEY_PREFIX = 'gitlab_engineer_';
@@ -25,15 +13,14 @@ export function getCachedEngineerData(
   projectId: string, 
   username: string,
   timeframe: '7d' | '30d' | '90d'
-): EngineerMRHistory | null {
+): import('./engineerAnalytics').EngineerMRHistory | null {
   try {
     const cacheKey = `${CACHE_KEY_PREFIX}${projectId}_${username}_${timeframe}`;
     const cached = localStorage.getItem(cacheKey);
     
     if (!cached) return null;
     
-    const cachedData = parseAs(cached, isCachedEngineerData);
-    if (!cachedData) return null;
+    const cachedData: CachedEngineerData = JSON.parse(cached);
     
     // Check if cache has expired
     const hoursSinceCached = (Date.now() - cachedData.timestamp) / (1000 * 60 * 60);
@@ -93,7 +80,7 @@ export function setCachedEngineerData(
   projectId: string, 
   username: string,
   timeframe: '7d' | '30d' | '90d',
-  data: EngineerMRHistory
+  data: import('./engineerAnalytics').EngineerMRHistory
 ): void {
   try {
     const cacheKey = `${CACHE_KEY_PREFIX}${projectId}_${username}_${timeframe}`;
@@ -122,10 +109,9 @@ export function clearEngineerCache(projectId?: string, username?: string): void 
         try {
           const cached = localStorage.getItem(key);
           if (cached) {
-            const parsed = parseJson(cached);
-            if (!isRecord(parsed)) return true;
-            return (!projectId || parsed.projectId === projectId) &&
-                   (!username || parsed.username === username);
+            const cachedData: CachedEngineerData = JSON.parse(cached);
+            return (!projectId || cachedData.projectId === projectId) &&
+                   (!username || cachedData.username === username);
           }
         } catch {
           return true;
@@ -154,10 +140,8 @@ export function getEngineerCacheInfo(projectId: string, username: string): {
       try {
         const cached = localStorage.getItem(key);
         if (cached) {
-          const parsed = parseJson(cached);
-          return isRecord(parsed)
-            && parsed.projectId === projectId
-            && parsed.username === username;
+          const cachedData: CachedEngineerData = JSON.parse(cached);
+          return cachedData.projectId === projectId && cachedData.username === username;
         }
       } catch {
         return false;
@@ -177,14 +161,11 @@ export function getEngineerCacheInfo(projectId: string, username: string): {
       try {
         const cached = localStorage.getItem(key);
         if (cached) {
-          const parsed = parseJson(cached);
-          if (!isRecord(parsed)) return;
-          if (typeof parsed.timestamp === 'number' && parsed.timestamp > mostRecentTimestamp) {
-            mostRecentTimestamp = parsed.timestamp;
+          const cachedData: CachedEngineerData = JSON.parse(cached);
+          if (cachedData.timestamp > mostRecentTimestamp) {
+            mostRecentTimestamp = cachedData.timestamp;
           }
-          if (typeof parsed.timeframe === 'string') {
-            timeframes.push(parsed.timeframe);
-          }
+          timeframes.push(cachedData.timeframe);
         }
       } catch {
         // Ignore invalid cache entries

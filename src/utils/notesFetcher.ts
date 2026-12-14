@@ -1,5 +1,4 @@
 import { runBatch, API_BASE } from './gitlabApi';
-import { isRecord, isUnknownArray, readResponseJson } from './json';
 
 export interface MRNote {
   id: number;
@@ -36,27 +35,6 @@ export function isSystemOrAutomated(note: MRNote): boolean {
   return note.system || note.body.trim().length === 0 || isAutomatedComment(note.body);
 }
 
-function isNoteList(value: unknown): value is MRNote[] {
-  return Array.isArray(value);
-}
-
-export async function readNoteList(response: Response): Promise<MRNote[]> {
-  if (!response.ok) return [];
-  const body = await readResponseJson(response);
-  return isNoteList(body) ? body : [];
-}
-
-export async function readDiscussionNotes(response: Response): Promise<MRNote[]> {
-  if (!response.ok) return [];
-  const body = await readResponseJson(response);
-  if (!isUnknownArray(body)) return [];
-
-  return body.flatMap((discussion) => {
-    if (!isRecord(discussion) || !isNoteList(discussion.notes)) return [];
-    return discussion.notes;
-  });
-}
-
 export function getHumanNotes(notes: MRNote[], excludeUsername?: string): MRNote[] {
   return notes.filter(n =>
     !isSystemOrAutomated(n) &&
@@ -81,11 +59,11 @@ export async function fetchNotesForMRs(
         'Content-Type': 'application/json',
       };
 
-      const promises: Array<Promise<MRNote[]>> = [
+      const promises: Promise<MRNote[]>[] = [
         fetch(
           `${API_BASE}/projects/${projectId}/merge_requests/${mrIid}/notes?per_page=100&sort=asc`,
           { headers, signal: AbortSignal.timeout(10_000) }
-        ).then(readNoteList).catch((): MRNote[] => [])
+        ).then(r => r.ok ? r.json() : []).catch(() => [] as MRNote[])
       ];
 
       if (includeDiscussions) {
@@ -93,12 +71,14 @@ export async function fetchNotesForMRs(
           fetch(
             `${API_BASE}/projects/${projectId}/merge_requests/${mrIid}/discussions?per_page=100`,
             { headers, signal: AbortSignal.timeout(10_000) }
-          ).then(readDiscussionNotes).catch((): MRNote[] => [])
+          ).then(r => r.ok ? r.json() : [])
+           .then((discussions: any[]) => discussions.flatMap((d: any) => d.notes || []))
+           .catch(() => [] as MRNote[])
         );
       }
 
       const [notes, discussions = []] = await Promise.all(promises);
-      return { mrIid, notes, discussions };
+      return { mrIid, notes, discussions } as FetchedMRNotes;
     },
     6,
     30

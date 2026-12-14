@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
-import { User, BarChart3, Download } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { ArrowLeft, User, TrendingUp, GitMerge, Clock, Eye, Code, Target, Calendar, BarChart3, Download } from 'lucide-react';
 import { EngineerStats, MergeRequest } from '../../types/gitlab';
-import { EngineerMRHistory, RawAnalyticsData } from '../../utils/engineerAnalytics';
+import { calculateWorkloadScore } from '../../utils/gitlab';
+import { fetchEngineerMRHistory, EngineerMRHistory } from '../../utils/engineerAnalytics';
 import { getEngineerCacheInfo, clearEngineerCache } from '../../utils/engineerCache';
 import EngineerHeader from './EngineerHeader';
 import CurrentWorkload from './CurrentWorkload';
@@ -24,15 +25,13 @@ interface EngineerViewProps {
 interface LoadingStage {
   stage: string;
   completed: boolean;
-  data?: unknown;
+  data?: any;
 }
 
 export default function EngineerView({ engineer, onBack, token, projectId, allMRs }: EngineerViewProps) {
-  const [loading, setLoading] = useState(Boolean(token && projectId));
+  const [loading, setLoading] = useState(true);
   const [mrHistory, setMRHistory] = useState<EngineerMRHistory | null>(null);
-  const [error, setError] = useState<string | null>(
-    token && projectId ? null : 'Missing authentication credentials'
-  );
+  const [error, setError] = useState<string | null>(null);
   const [selectedTimeframe, setSelectedTimeframe] = useState<'7d' | '30d' | '90d'>('30d');
   const [cacheInfo, setCacheInfo] = useState<{ cached: boolean; lastUpdated: Date | null; timeframes: string[] }>({ 
     cached: false, 
@@ -46,24 +45,34 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
     { stage: 'Computing response times', completed: false },
     { stage: 'Generating insights', completed: false }
   ]);
-  const [rawAnalyticsData, setRawAnalyticsData] = useState<RawAnalyticsData | null>(null);
+  const [rawAnalyticsData, setRawAnalyticsData] = useState<any>(null);
 
-  const updateLoadingStage = useCallback((stageIndex: number, completed: boolean, data?: unknown) => {
+  useEffect(() => {
+    if (token && projectId) {
+      const info = getEngineerCacheInfo(projectId, engineer.user.username);
+      setCacheInfo(info);
+      loadEngineerData();
+    } else {
+      setError('Missing authentication credentials');
+      setLoading(false);
+    }
+  }, [engineer.user.id, selectedTimeframe]);
+
+  const updateLoadingStage = (stageIndex: number, completed: boolean, data?: any) => {
     setLoadingStages(prev => prev.map((stage, index) => 
       index === stageIndex ? { ...stage, completed, data } : stage
     ));
-  }, []);
+  };
 
-  const loadEngineerData = useCallback(async () => {
+  const loadEngineerData = async () => {
     if (!token || !projectId) return;
-
-    setCacheInfo(getEngineerCacheInfo(projectId, engineer.user.username));
+    
     setLoading(true);
     setError(null);
     setLoadingStages(prev => prev.map(stage => ({ ...stage, completed: false, data: undefined })));
 
     try {
-      await fetchEngineerMRHistoryProgressive(
+      const history = await fetchEngineerMRHistoryProgressive(
         token, 
         projectId, 
         engineer.user.username, 
@@ -125,26 +134,14 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
     } finally {
       setLoading(false);
     }
-  }, [allMRs, engineer, projectId, selectedTimeframe, token, updateLoadingStage]);
-
-  useEffect(() => {
-    if (!token || !projectId) return;
-    let cancelled = false;
-    // Defer so the fetch's state updates are not synchronous setState inside the effect.
-    void Promise.resolve().then(() => {
-      if (!cancelled) void loadEngineerData();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadEngineerData, projectId, token]);
+  };
 
   const handleClearCache = () => {
     if (projectId) {
       clearEngineerCache(projectId, engineer.user.username);
       const info = getEngineerCacheInfo(projectId, engineer.user.username);
       setCacheInfo(info);
-      void loadEngineerData();
+      loadEngineerData();
     }
   };
 
@@ -154,7 +151,7 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
       return;
     }
 
-    const csvData = generateCSVData(mrHistory, rawAnalyticsData);
+    const csvData = generateCSVData(mrHistory, rawAnalyticsData, engineer);
     const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
@@ -170,7 +167,7 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
     return (
       <div className="min-h-screen bg-gray-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-12">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
             <div className="text-center">
               <div className="w-12 h-12 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-6"></div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">Loading Engineer Analytics</h3>
@@ -238,7 +235,7 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
             cacheInfo={cacheInfo}
             onClearCache={handleClearCache}
           />
-          <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-12">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
             <div className="text-center max-w-md mx-auto">
               <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <User className="w-8 h-8 text-red-600" />
@@ -246,10 +243,8 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
               <h3 className="text-lg font-semibold text-gray-900 mb-2">Failed to Load Data</h3>
               <p className="text-gray-600 mb-6">{error}</p>
               <button
-                onClick={() => {
-                  void loadEngineerData();
-                }}
-                className="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors"
+                onClick={loadEngineerData}
+                className="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors"
               >
                 <BarChart3 className="w-4 h-4 mr-2" />
                 Retry
@@ -283,7 +278,7 @@ export default function EngineerView({ engineer, onBack, token, projectId, allMR
           {rawAnalyticsData && (
             <button
               onClick={downloadCSV}
-              className="inline-flex items-center px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors"
+              className="inline-flex items-center px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors"
             >
               <Download className="w-4 h-4 mr-2" />
               Download CSV
@@ -343,9 +338,9 @@ async function fetchEngineerMRHistoryProgressive(
   projectId: string,
   username: string,
   timeframe: '7d' | '30d' | '90d',
-  updateStage: (index: number, completed: boolean, data?: unknown) => void,
+  updateStage: (index: number, completed: boolean, data?: any) => void,
   setPartialData: (data: EngineerMRHistory) => void,
-  setRawData: (data: RawAnalyticsData) => void
+  setRawData: (data: any) => void
 ): Promise<EngineerMRHistory> {
   const { fetchEngineerMRHistoryWithStages } = await import('../../utils/engineerAnalytics');
   
@@ -361,7 +356,7 @@ async function fetchEngineerMRHistoryProgressive(
 }
 
 // CSV generation function
-function generateCSVData(mrHistory: EngineerMRHistory, rawData: RawAnalyticsData): string {
+function generateCSVData(mrHistory: EngineerMRHistory, rawData: any, engineer: EngineerStats): string {
   const headers = [
     'Data Type',
     'MR IID',
@@ -438,7 +433,7 @@ function generateCSVData(mrHistory: EngineerMRHistory, rawData: RawAnalyticsData
 
   // Add comment data
   if (rawData.comments) {
-    rawData.comments.forEach((comment) => {
+    rawData.comments.forEach((comment: any) => {
       rows.push([
         'Comment',
         comment.mrIid || '',
@@ -465,7 +460,7 @@ function generateCSVData(mrHistory: EngineerMRHistory, rawData: RawAnalyticsData
 
   // Add response time data
   if (rawData.responseTimeData) {
-    rawData.responseTimeData.forEach((response) => {
+    rawData.responseTimeData.forEach((response: any) => {
       rows.push([
         'Response Time',
         response.mrIid || '',

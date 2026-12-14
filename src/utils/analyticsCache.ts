@@ -1,5 +1,3 @@
-import { isRecord, parseAs, parseJson } from './json';
-
 interface CachedAnalytics {
   data: ReviewMetrics;
   timestamp: number;
@@ -11,20 +9,12 @@ interface ReviewMetrics {
   avgTimeToFirstReview: number;
   avgTimeToMerge: number;
   avgReviewCycles: number;
-  fastestReviews: unknown[];
-  slowestReviews: unknown[];
-  reviewerResponseTimes: unknown[];
+  fastestReviews: any[];
+  slowestReviews: any[];
+  reviewerResponseTimes: any[];
   totalMRsAnalyzed: number;
   mergedMRsAnalyzed: number;
   openMRsAnalyzed: number;
-}
-
-function isCachedAnalytics(value: unknown): value is CachedAnalytics {
-  return isRecord(value)
-    && typeof value.timestamp === 'number'
-    && typeof value.projectId === 'string'
-    && typeof value.timeframe === 'string'
-    && isRecord(value.data);
 }
 
 const CACHE_KEY_PREFIX = 'gitlab_analytics_';
@@ -40,8 +30,7 @@ export function getCachedAnalytics(
     
     if (!cached) return null;
     
-    const cachedData = parseAs(cached, isCachedAnalytics);
-    if (!cachedData) return null;
+    const cachedData: CachedAnalytics = JSON.parse(cached);
     
     // Check if cache has expired
     const hoursSinceCached = (Date.now() - cachedData.timestamp) / (1000 * 60 * 60);
@@ -95,9 +84,8 @@ export function clearAnalyticsCache(projectId?: string): void {
         try {
           const cached = localStorage.getItem(key);
           if (cached) {
-            const parsed = parseJson(cached);
-            if (!isRecord(parsed)) return true;
-            return parsed.projectId === projectId;
+            const cachedData: CachedAnalytics = JSON.parse(cached);
+            return cachedData.projectId === projectId;
           }
         } catch {
           // If we can't parse it, remove it anyway
@@ -127,8 +115,8 @@ export function getAnalyticsCacheInfo(projectId: string): {
       try {
         const cached = localStorage.getItem(key);
         if (cached) {
-          const parsed = parseJson(cached);
-          return isRecord(parsed) && parsed.projectId === projectId;
+          const cachedData: CachedAnalytics = JSON.parse(cached);
+          return cachedData.projectId === projectId;
         }
       } catch {
         return false;
@@ -149,14 +137,11 @@ export function getAnalyticsCacheInfo(projectId: string): {
       try {
         const cached = localStorage.getItem(key);
         if (cached) {
-          const parsed = parseJson(cached);
-          if (!isRecord(parsed)) return;
-          if (typeof parsed.timestamp === 'number' && parsed.timestamp > mostRecentTimestamp) {
-            mostRecentTimestamp = parsed.timestamp;
+          const cachedData: CachedAnalytics = JSON.parse(cached);
+          if (cachedData.timestamp > mostRecentTimestamp) {
+            mostRecentTimestamp = cachedData.timestamp;
           }
-          if (typeof parsed.timeframe === 'string') {
-            timeframes.push(parsed.timeframe);
-          }
+          timeframes.push(cachedData.timeframe);
         }
       } catch {
         // Ignore invalid cache entries

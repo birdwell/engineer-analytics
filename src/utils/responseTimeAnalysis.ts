@@ -1,4 +1,4 @@
-import { FetchedMRNotes, isSystemOrAutomated, MRNote, readDiscussionNotes, readNoteList } from './notesFetcher';
+import { FetchedMRNotes, getHumanNotes, isSystemOrAutomated, MRNote } from './notesFetcher';
 import { runBatch, API_BASE } from './gitlabApi';
 
 interface CommentThread {
@@ -134,8 +134,10 @@ async function fetchThreadsForMR(
       )
     ]);
 
-    const notes = await readNoteList(notesResp);
-    const discussions = await readDiscussionNotes(discussionsResp);
+    const notes: MRNote[] = notesResp.ok ? await notesResp.json() : [];
+    const discussions: MRNote[] = discussionsResp.ok
+      ? (await discussionsResp.json()).flatMap((d: any) => d.notes || [])
+      : [];
 
     const allNotes = [...notes, ...discussions]
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
